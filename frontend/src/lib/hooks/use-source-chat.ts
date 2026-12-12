@@ -18,6 +18,9 @@ export function useSourceChat(sourceId: string) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
+  // True after the user asked for a new chat: stops the auto-select below from
+  // reopening the most recent session until a session is chosen or created.
+  const [newChatRequested, setNewChatRequested] = useState(false)
   const [messages, setMessages] = useState<SourceChatMessage[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
   // Same as isStreaming, but readable from the session effect without re-running it
@@ -52,12 +55,12 @@ export function useSourceChat(sourceId: string) {
 
   // Auto-select most recent session when sessions are loaded
   useEffect(() => {
-    if (sessions.length > 0 && !currentSessionId) {
+    if (sessions.length > 0 && !currentSessionId && !newChatRequested) {
       // Find most recent session (sessions are sorted by created date desc from API)
       const mostRecentSession = sessions[0]
       setCurrentSessionId(mostRecentSession.id)
     }
-  }, [sessions, currentSessionId])
+  }, [sessions, currentSessionId, newChatRequested])
 
   // Create session mutation
   const createSessionMutation = useMutation({
@@ -65,6 +68,7 @@ export function useSourceChat(sourceId: string) {
       sourceChatApi.createSession(sourceId, data),
     onSuccess: (newSession) => {
       queryClient.invalidateQueries({ queryKey: ['sourceChatSessions', sourceId] })
+      setNewChatRequested(false)
       setCurrentSessionId(newSession.id)
       toast.success(t('chat.sessionCreated'))
     },
@@ -122,6 +126,7 @@ export function useSourceChat(sourceId: string) {
           const defaultTitle = message.length > 30 ? `${message.substring(0, 30)}...` : message
           const newSession = await sourceChatApi.createSession(sourceId, { title: defaultTitle })
           sessionId = newSession.id
+          setNewChatRequested(false)
           setCurrentSessionId(sessionId)
           queryClient.invalidateQueries({ queryKey: ['sourceChatSessions', sourceId] })
         } catch (err: unknown) {
@@ -233,7 +238,18 @@ export function useSourceChat(sourceId: string) {
 
   // Switch session
   const switchSession = useCallback((sessionId: string) => {
+    setNewChatRequested(false)
     setCurrentSessionId(sessionId)
+    setContextIndicators(null)
+  }, [])
+
+  // Show an empty chat; the first message creates (and titles) the session
+  const startNewChat = useCallback(() => {
+    // Clearing mid-reply would drop the in-flight exchange
+    if (streamingRef.current) return
+    setNewChatRequested(true)
+    setCurrentSessionId(null)
+    setMessages([])
     setContextIndicators(null)
   }, [])
 
@@ -267,6 +283,7 @@ export function useSourceChat(sourceId: string) {
     updateSession,
     deleteSession,
     switchSession,
+    startNewChat,
     sendMessage,
     cancelStreaming,
     refetchSessions

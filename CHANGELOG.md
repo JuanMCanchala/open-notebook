@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Start a new chat in one click.** A **New chat** button next to Sessions in the notebook and source chat headers clears the chat to an empty one. No session is created until the first message, which creates it and titles it from the message. It is disabled while a reply is streaming (#1713)
+
 ### Changed
 - **Docling options follow the document engine.** In Settings → Content Processing, OCR, formulas, image descriptions and the vision endpoint fields are disabled while the document engine is **Simple**, which never uses them, with a hint explaining why. Their saved values are kept (#1651)
 

@@ -118,6 +118,75 @@ describe('useNotebookChat', () => {
     expect(result.current.messages).toEqual([])
   })
 
+  // The auto-select effect reopens the latest session whenever none is
+  // selected, which would undo a request for a new chat.
+  it('startNewChat clears the session and keeps it cleared, then the first message creates one', async () => {
+    const messages = [{ id: 'm1', type: 'human' as const, content: 'old', timestamp: '2026-01-01T00:00:00' }]
+    const created = { ...session, id: 'chat_session:new', title: 'hello' }
+    vi.mocked(chatApi.listSessions).mockResolvedValue([session])
+    vi.mocked(chatApi.getSession).mockResolvedValue({ ...session, messages })
+    vi.mocked(chatApi.createSession).mockResolvedValue(created)
+    vi.mocked(chatApi.sendMessageStream).mockResolvedValue(sseStream([]))
+
+    const { result } = renderHook(() => useNotebookChat(params), { wrapper })
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+
+    act(() => result.current.startNewChat())
+    expect(result.current.currentSessionId).toBeNull()
+    expect(result.current.messages).toEqual([])
+
+    // Let the effects settle: the session must not be reselected
+    await act(async () => { await Promise.resolve() })
+    expect(result.current.currentSessionId).toBeNull()
+    expect(chatApi.createSession).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await result.current.sendMessage('hello')
+    })
+    expect(chatApi.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ notebook_id: 'notebook:1', title: 'hello' })
+    )
+    expect(result.current.currentSessionId).toBe(created.id)
+  })
+
+  it('startNewChat is a no-op while a message is in flight', async () => {
+    vi.mocked(chatApi.listSessions).mockResolvedValue([session])
+    vi.mocked(chatApi.getSession).mockResolvedValue({ ...session, messages: [] })
+    let sendResolve!: (value: Awaited<ReturnType<typeof chatApi.sendMessageStream>>) => void
+    vi.mocked(chatApi.sendMessageStream).mockReturnValue(new Promise(resolve => { sendResolve = resolve }))
+
+    const { result } = renderHook(() => useNotebookChat(params), { wrapper })
+    await waitFor(() => expect(result.current.currentSessionId).toBe(session.id))
+
+    let sending!: Promise<boolean>
+    act(() => {
+      sending = result.current.sendMessage('hello')
+    })
+    await waitFor(() => expect(result.current.isSending).toBe(true))
+
+    act(() => result.current.startNewChat())
+    expect(result.current.currentSessionId).toBe(session.id)
+
+    await act(async () => {
+      sendResolve(sseStream([]))
+      await sending
+    })
+  })
+
+  it('switchSession after startNewChat selects that session', async () => {
+    vi.mocked(chatApi.listSessions).mockResolvedValue([session])
+    vi.mocked(chatApi.getSession).mockResolvedValue({ ...session, messages: [] })
+
+    const { result } = renderHook(() => useNotebookChat(params), { wrapper })
+    await waitFor(() => expect(result.current.currentSessionId).toBe(session.id))
+
+    act(() => result.current.startNewChat())
+    expect(result.current.currentSessionId).toBeNull()
+
+    act(() => result.current.switchSession(session.id))
+    expect(result.current.currentSessionId).toBe(session.id)
+  })
+
   // The chat must count as sending while its session is still being created,
   // so the composer and session switcher stay disabled for the whole send (#1597).
   it('marks the chat as sending while a new session is being created', async () => {

@@ -167,4 +167,73 @@ describe('useSourceChat', () => {
 
     expect(result.current.isStreaming).toBe(false)
   })
+
+  // The auto-select effect reopens the latest session whenever none is
+  // selected, which would undo a request for a new chat.
+  it('startNewChat clears the session and keeps it cleared, then the first message creates one', async () => {
+    const messages = [{ id: 'm1', type: 'human' as const, content: 'old' }]
+    const created = { ...session, id: 'chat_session:new', title: 'hello' }
+    vi.mocked(sourceChatApi.listSessions).mockResolvedValue([session])
+    vi.mocked(sourceChatApi.getSession).mockResolvedValue({ ...session, messages })
+    vi.mocked(sourceChatApi.createSession).mockResolvedValue(created)
+    vi.mocked(sourceChatApi.sendMessage).mockResolvedValue(
+      new ReadableStream<Uint8Array>({ start(controller) { controller.close() } })
+    )
+
+    const { result } = renderHook(() => useSourceChat('source:xyz'), { wrapper })
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+
+    act(() => result.current.startNewChat())
+    expect(result.current.currentSessionId).toBeNull()
+    expect(result.current.messages).toEqual([])
+
+    // Let the effects settle: the session must not be reselected
+    await act(async () => { await Promise.resolve() })
+    expect(result.current.currentSessionId).toBeNull()
+    expect(sourceChatApi.createSession).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await result.current.sendMessage('hello')
+    })
+    expect(sourceChatApi.createSession).toHaveBeenCalledWith('source:xyz', { title: 'hello' })
+    expect(result.current.currentSessionId).toBe(created.id)
+  })
+
+  it('startNewChat is a no-op while a message is in flight', async () => {
+    vi.mocked(sourceChatApi.listSessions).mockResolvedValue([session])
+    vi.mocked(sourceChatApi.getSession).mockResolvedValue({ ...session, messages: [] })
+    let sendResolve!: (value: Awaited<ReturnType<typeof sourceChatApi.sendMessage>>) => void
+    vi.mocked(sourceChatApi.sendMessage).mockReturnValue(new Promise(resolve => { sendResolve = resolve }))
+
+    const { result } = renderHook(() => useSourceChat('source:xyz'), { wrapper })
+    await waitFor(() => expect(result.current.currentSessionId).toBe(session.id))
+
+    let sending!: Promise<boolean>
+    act(() => {
+      sending = result.current.sendMessage('hello')
+    })
+    await waitFor(() => expect(result.current.isStreaming).toBe(true))
+
+    act(() => result.current.startNewChat())
+    expect(result.current.currentSessionId).toBe(session.id)
+
+    await act(async () => {
+      sendResolve(new ReadableStream<Uint8Array>({ start(c) { c.close() } }))
+      await sending
+    })
+  })
+
+  it('switchSession after startNewChat selects that session', async () => {
+    vi.mocked(sourceChatApi.listSessions).mockResolvedValue([session])
+    vi.mocked(sourceChatApi.getSession).mockResolvedValue({ ...session, messages: [] })
+
+    const { result } = renderHook(() => useSourceChat('source:xyz'), { wrapper })
+    await waitFor(() => expect(result.current.currentSessionId).toBe(session.id))
+
+    act(() => result.current.startNewChat())
+    expect(result.current.currentSessionId).toBeNull()
+
+    act(() => result.current.switchSession(session.id))
+    expect(result.current.currentSessionId).toBe(session.id)
+  })
 })

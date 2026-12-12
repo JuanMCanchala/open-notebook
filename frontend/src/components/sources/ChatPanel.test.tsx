@@ -255,3 +255,40 @@ describe('ChatPanel sessions button', () => {
     expect(sessionsButton).toBeDisabled()
   })
 })
+
+describe('ChatPanel new chat button', () => {
+  beforeEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn()
+  })
+
+  const props = {
+    messages: [],
+    contextIndicators: null,
+    onSendMessage: vi.fn(),
+    sessions: [],
+    onSelectSession: vi.fn(),
+    onCreateSession: vi.fn(),
+    onDeleteSession: vi.fn(),
+  }
+
+  it('calls onNewChat when clicked', () => {
+    const onNewChat = vi.fn()
+    render(<ChatPanel {...props} isStreaming={false} onNewChat={onNewChat} />)
+    fireEvent.click(screen.getByRole('button', { name: /chat.newChat/ }))
+    expect(onNewChat).toHaveBeenCalledTimes(1)
+  })
+
+  it('is disabled while a reply is streaming', () => {
+    const { rerender } = render(<ChatPanel {...props} isStreaming={false} onNewChat={vi.fn()} />)
+    const button = screen.getByRole('button', { name: /chat.newChat/ })
+    expect(button).toBeEnabled()
+
+    rerender(<ChatPanel {...props} isStreaming={true} onNewChat={vi.fn()} />)
+    expect(button).toBeDisabled()
+  })
+
+  it('is not rendered without onNewChat', () => {
+    render(<ChatPanel {...props} isStreaming={false} />)
+    expect(screen.queryByRole('button', { name: /chat.newChat/ })).not.toBeInTheDocument()
+  })
+})

@@ -69,6 +69,7 @@ export default function SourceDetailPage() {
             currentSessionId={chat.currentSessionId}
             onCreateSession={(title) => chat.createSession({ title })}
             onSelectSession={chat.switchSession}
+            onNewChat={chat.startNewChat}
             onUpdateSession={(sessionId, title) => chat.updateSession(sessionId, { title })}
             onDeleteSession={chat.deleteSession}
             loadingSessions={chat.loadingSessions}
